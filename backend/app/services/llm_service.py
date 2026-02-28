@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any
+from typing import Any, Generator
 
 from openai import OpenAI
 
@@ -25,6 +25,26 @@ def chat(system_prompt: str, user_prompt: str, temperature: float = 0.7) -> str:
         ],
     )
     return response.choices[0].message.content.strip()
+
+
+def chat_stream(system_prompt: str, user_prompt: str, temperature: float = 0.7) -> Generator[str, None, None]:
+    """
+    Streams plain-text GPT responses token by token.
+    Used for summary and interview feedback streaming endpoints.
+    """
+    stream = _client.chat.completions.create(
+        model=settings.model_name,
+        temperature=temperature,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        stream=True,
+    )
+    for chunk in stream:
+        token = chunk.choices[0].delta.content
+        if token:
+            yield token
 
 
 def chat_json(system_prompt: str, user_prompt: str, temperature: float = 0.3) -> Any:

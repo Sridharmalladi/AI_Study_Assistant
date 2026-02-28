@@ -1,11 +1,16 @@
 from typing import List, Optional
 
+import json
+
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 
 from app.db import crud
 from app.middleware.auth_middleware import get_current_user
+from app.config import settings
 from app.schemas.schemas import (
     AuthResponse,
+    DevLoginRequest,
     DocumentStatusResponse,
     DocumentUploadResponse,
     FlashcardsRequest,
@@ -36,6 +41,11 @@ def google_login(body: GoogleLoginRequest):
         raise HTTPException(status_code=401, detail=str(exc))
 
 
+@router.post("/auth/dev-login", response_model=AuthResponse)
+def dev_login(body: DevLoginRequest):
+    if not settings.debug:
+        raise HTTPException(status_code=403, detail="Not available in production.")
+    return auth_service.dev_login(body.email)
 
 
 # ── Documents ─────────────────────────────────────────────────
@@ -109,6 +119,15 @@ def get_quiz(body: QuizRequest, user_id: str = Depends(get_current_user)):
         raise HTTPException(status_code=500, detail=str(exc))
 
 
+@router.post("/study/summary/stream")
+def stream_summary(body: SummaryRequest, user_id: str = Depends(get_current_user)):
+    _assert_document_ready(str(body.document_id))
+    def event_generator():
+        for event in study_service.stream_summary(str(body.document_id), user_id):
+            yield f"data: {json.dumps(event)}\n\n"
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+
 @router.post("/study/flashcards", response_model=FlashcardsResponse)
 def get_flashcards(body: FlashcardsRequest, user_id: str = Depends(get_current_user)):
     _assert_document_ready(str(body.document_id))
@@ -138,6 +157,27 @@ def generate_interview_question(
         raise HTTPException(status_code=422, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc))
+
+
+@router.post("/interview/evaluate/stream")
+async def stream_evaluate(
+    question_id: str = Form(...),
+    session_id: str = Form(...),
+    user_answer: Optional[str] = Form(None),
+    audio_file: Optional[UploadFile] = File(None),
+):
+    if audio_file is not None:
+        try:
+            audio_bytes = await audio_file.read()
+            user_answer = whisper_service.transcribe(audio_bytes, audio_file.filename or "audio.webm")
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+    if not user_answer:
+        raise HTTPException(status_code=422, detail="Provide either user_answer (text) or audio_file.")
+    def event_generator():
+        for event in interview_service.stream_evaluate(question_id, session_id, user_answer):
+            yield f"data: {json.dumps(event)}\n\n"
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 
 @router.post("/interview/evaluate", response_model=InterviewEvaluateResponse)

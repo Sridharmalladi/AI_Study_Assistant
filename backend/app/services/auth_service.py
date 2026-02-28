@@ -67,6 +67,22 @@ def google_login(google_token: str) -> dict:
     }
 
 
+def dev_login(email: str) -> dict:
+    """Dev-only: skip Google OAuth, issue a JWT directly. Never call in production."""
+    fake_google_id = f"dev-{email}"
+    user = crud.upsert_user(
+        google_id=fake_google_id,
+        email=email,
+        name=email.split("@")[0],
+        avatar_url="",
+    )
+    access_token = _issue_jwt(user["id"])
+    return {
+        "access_token": access_token,
+        "user": {"id": user["id"], "email": user["email"], "name": user["name"]},
+    }
+
+
 def decode_jwt(token: str) -> str:
     """
     Decode and validate a JWT, returning the user_id (sub claim).

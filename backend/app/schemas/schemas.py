@@ -11,6 +11,10 @@ class GoogleLoginRequest(BaseModel):
     token: str
 
 
+class DevLoginRequest(BaseModel):
+    email: str
+
+
 class UserOut(BaseModel):
     id: UUID
     email: str

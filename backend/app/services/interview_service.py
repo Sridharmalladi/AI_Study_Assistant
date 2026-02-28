@@ -47,6 +47,64 @@ def generate_question(
     }
 
 
+def stream_evaluate(
+    question_id: str,
+    session_id: str,
+    user_answer: str,
+):
+    """
+    Generator that streams the interview feedback token by token as SSE events.
+    Yields: start event → token events → done event (with score/strengths/weaknesses).
+    """
+    question_row = crud.get_interview_question(question_id)
+    if not question_row:
+        raise ValueError("Question not found.")
+
+    yield {"type": "start"}
+
+    system = (
+        "You are a strict but fair technical interviewer. "
+        "Write a detailed paragraph of actionable feedback evaluating the candidate's answer."
+    )
+    user = (
+        f"QUESTION: {question_row['question']}\n\n"
+        f"CANDIDATE'S ANSWER: {user_answer}\n\n"
+        f"Write your feedback:"
+    )
+
+    full_text = []
+    for token in llm_service.chat_stream(system, user):
+        full_text.append(token)
+        yield {"type": "token", "content": token}
+
+    # Extract structured score/strengths/weaknesses from the collected feedback
+    eval_system = "You are a technical interviewer. Always respond with valid JSON."
+    eval_user = (
+        f"QUESTION: {question_row['question']}\n\n"
+        f"CANDIDATE'S ANSWER: {user_answer}\n\n"
+        f"FEEDBACK: {''.join(full_text)}\n\n"
+        f"Based on the above, return JSON:\n"
+        f'{{"score": 7, "strengths": ["...", "..."], "weaknesses": ["...", "..."]}}'
+    )
+    eval_result = llm_service.chat_json(eval_system, eval_user)
+
+    crud.update_interview_result(
+        question_id=question_id,
+        user_answer=user_answer,
+        score=eval_result["score"],
+        strengths=eval_result.get("strengths", []),
+        weaknesses=eval_result.get("weaknesses", []),
+        feedback="".join(full_text),
+    )
+
+    yield {
+        "type": "done",
+        "score": eval_result["score"],
+        "strengths": eval_result.get("strengths", []),
+        "weaknesses": eval_result.get("weaknesses", []),
+    }
+
+
 def evaluate_answer(
     question_id: str,
     session_id: str,

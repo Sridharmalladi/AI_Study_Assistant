@@ -36,6 +36,41 @@ def generate_summary(document_id: str, user_id: str) -> dict:
     }
 
 
+def stream_summary(document_id: str, user_id: str):
+    """
+    Generator that streams the summary text token by token as SSE events.
+    Yields: start event → token events → done event (with key_points).
+    """
+    context = rag_service.build_context(_SUMMARY_QUERY, document_id, top_k=8)
+    if not context:
+        raise ValueError("No content found for this document.")
+
+    system = (
+        "You are an expert academic tutor. Summarize study material clearly and concisely. "
+        "Write 3-5 paragraphs covering the main topics and key concepts."
+    )
+    user = f"Summarize the following study document content:\n\n{context}"
+
+    session = crud.create_study_session(user_id, document_id, "summary")
+    yield {"type": "start", "session_id": session["id"]}
+
+    full_text = []
+    for token in llm_service.chat_stream(system, user):
+        full_text.append(token)
+        yield {"type": "token", "content": token}
+
+    # Generate key_points from the collected summary
+    kp_system = "You are an academic tutor. Always respond with valid JSON."
+    kp_user = (
+        f"Extract 5-8 key points from this summary:\n\n{''.join(full_text)}\n\n"
+        f'Return JSON: {{"key_points": ["...", "..."]}}'
+    )
+    kp_result = llm_service.chat_json(kp_system, kp_user)
+
+    crud.complete_study_session(session["id"])
+    yield {"type": "done", "key_points": kp_result.get("key_points", [])}
+
+
 def generate_quiz(
     document_id: str,
     user_id: str,

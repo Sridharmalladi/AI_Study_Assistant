@@ -1,6 +1,6 @@
-# AI Study Assistant — Backend
+# AI Study Assistant
 
-A production-quality RAG-powered study and interview preparation API built with FastAPI, Supabase, and OpenAI.
+A study and interview-preparation API. Sign in, upload material, ask questions about it, and practice interview answers. The backend uses FastAPI, Supabase, and OpenAI.
 
 ## What It Does
 
